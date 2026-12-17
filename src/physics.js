@@ -237,6 +237,7 @@ export class Physics {
     }
     this.posePlunger();
 
+    this.preVel = this.toTable(this.ball.linvel()); // velocity before contacts, for switch checks
     this.world.step(this.events);
 
     this.events.drainCollisionEvents((h1, h2, started) => {
@@ -258,16 +259,29 @@ export class Physics {
       return;
     }
     const key = `${hd.type}${hd.index}`;
-    if (this.time - (this.cooldown.get(key) ?? -1) < 0.08) return;
-    this.cooldown.set(key, this.time);
+    if (this.time - (this.cooldown.get(key) ?? -1) < 0.15) return;
+    const p = this.toTable(this.ball.translation());
+    const v = this.preVel ?? new THREE.Vector3();
 
     if (hd.type === 'bumper') {
+      // The skirt switch needs a real hit, not a ball resting against it
       const b = BUMPERS[hd.index];
-      const p = this.toTable(this.ball.translation());
-      this.kick(p.x - b.x, p.z - b.z, BUMPER_KICK);
+      const dx = p.x - b.x, dz = p.z - b.z, len = Math.hypot(dx, dz) || 1;
+      if (-(v.x * dx + v.z * dz) / len < 0.08) return;
+      this.cooldown.set(key, this.time);
+      this.kick(dx, dz, BUMPER_KICK);
     } else if (hd.type === 'sling') {
-      const n = SLINGS[hd.index].normal;
+      // Like a real slingshot switch: only fires when the middle of the rubber is hit hard enough.
+      // Glancing hits on the corners just bounce off the rubber.
+      const s = SLINGS[hd.index], [a, , c] = s.pts, n = s.normal;
+      const fx = c[0] - a[0], fz = c[1] - a[1];
+      const t = ((p.x - a[0]) * fx + (p.z - a[1]) * fz) / (fx * fx + fz * fz);
+      const vin = -(v.x * n[0] + v.z * n[1]);
+      if (t < 0.15 || t > 0.85 || vin < 0.25) return;
+      this.cooldown.set(key, this.time);
       this.kick(n[0], n[1], SLING_KICK);
+    } else {
+      this.cooldown.set(key, this.time);
     }
     this.onHit(hd);
   }

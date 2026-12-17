@@ -64,7 +64,8 @@ export const FLIPPERS = [
 export const FLIPPER_SPEED = { up: 34, down: 16 }; // rad/s, about 30 ms for a full stroke up, like a real coil
 
 // Slingshots: triangle points, kicking face is p[0] -> p[2]
-const slingL = [[CX - 0.15, 0.25], [CX - 0.15, 0.352], [CX - 0.104, 0.38]];
+// Bottom edge sits far enough above the inlane guide for the ball to roll through (needs > 27 mm)
+const slingL = [[CX - 0.15, 0.25], [CX - 0.15, 0.337], [CX - 0.106, 0.362]];
 export const SLINGS = [
   { side: 'left', pts: slingL },
   { side: 'right', pts: slingL.map(mirror) },
@@ -82,7 +83,7 @@ export const BUMPER_KICK = 1.3;
 // Stand-up targets on the right side (placeholder for the field goal shots)
 export const TARGETS = [-0.07, -0.025, 0.02].map((z, i) => ({
   name: `FG${i + 1}`,
-  x: LANE.dividerX - 0.03,
+  x: LANE.dividerX - 0.008, // flush with the lane divider so the ball can't wedge behind
   z,
   w: 0.026,
   t: 0.008,

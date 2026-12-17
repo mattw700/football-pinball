@@ -80,4 +80,25 @@ for (const hold of [0.15, 0.25, 0.45]) {
   check('ball stays inside the cabinet over 60 s', escapes === 0, `drains=${drains} escapes=${escapes}`);
 }
 
+// 7. No endless sling/bumper ping-pong and no spots where the ball gets wedged
+{
+  let worst = 0, stuck = 0;
+  for (let g = 0; g < 20; g++) {
+    const ph = new Physics(RAPIER);
+    let run = { type: '', n: 0 }, lastMove = 0;
+    ph.onHit = (h) => { run = h.type === run.type ? { type: h.type, n: run.n + 1 } : { type: h.type, n: 1 }; if (h.type !== 'target') worst = Math.max(worst, run.n); };
+    ph.onDrain = () => ph.resetBall();
+    const o1 = g * 13, o2 = g * 29;
+    for (let i = 0; i < 30 / STEP; i++) {
+      const t = i * STEP;
+      ph.input.plunger = (i % 2400) > 50 && (i % 2400) < 110 + (g % 5) * 15;
+      ph.input.left = ((i + o1) % 110) < 25; ph.input.right = ((i + o2) % 130) < 25;
+      ph.fixedStep();
+      if (ph.ballSpeed() > 0.05 || ph.ballTable().x > 0.215) lastMove = t;
+      if (t - lastMove > 3) { stuck++; ph.resetBall(); lastMove = t; }
+    }
+  }
+  check('no bounce loops or stuck balls in 20 random games', worst < 8 && stuck === 0, `longest sling/bumper streak=${worst} stuck=${stuck}`);
+}
+
 process.exitCode = failures ? 1 : 0;
