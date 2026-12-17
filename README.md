@@ -41,12 +41,18 @@ Runs headless Rapier checks (plunger launch, flipper shot, drain, bumper kick, a
 
 ## Layout
 
-- `src/layout.js`: every table dimension, in metres, in table space (x right, y up, z toward the player)
-- `src/physics.js`: Rapier world built from the layout: kinematic flippers and plunger, bumper and slingshot kicks, drain sensor
-- `src/render.js`: Three.js scene built from the same layout
+- `src/layout.js`: every table dimension, in metres, in table space (x right, y up, z toward the player), plus the insert lamp list
+- `src/physics.js`: Rapier world built from the layout: kinematic flippers and plunger, bumper and slingshot kicks, ramp, helmet, saucer, rollovers, drain sensor
+- `src/render.js`: Three.js scene built from the same layout, with bloom, backbox, marquee bulbs and the LED scoreboard
+- `src/lamps.js`: the light show (steady states, flashes, waves, strobes, attract chase)
+- `src/art.js`: all textures are drawn on canvases at load time (playfield, backglass, cabinet art, scoreboard), so there are no image files
 - `src/main.js`: input, scoring and the main loop
 
 ## Status
 
 - Step 1, stack setup: done
-- Step 2, physics prototype: playable table with flippers, plunger, slingshots, Block/Tackle/Sack pop bumpers, field goal targets, drain and 3-ball games
+- Step 2, physics prototype: done
+- Step 3, table and visuals: done. Seven pop bumpers (Block, Tackle, Sack, Blitz, Snap, Punt, Hike), stadium ramp, helmet, 4th-down saucer, rollover lanes, field goal targets with goalposts, flasher domes, about 40 insert lamps, backglass with LED scoreboard, chasing marquee bulbs and bloom
+- Step 4, sounds and full rules: next
+
+All names and art are original. There is no NFL or real team IP.

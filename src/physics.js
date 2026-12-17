@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {
   TABLE, ARC, WALLS, POSTS, FLIPPERS, FLIPPER_SPEED, SLINGS, SLING_KICK, BUMPERS, BUMPER_KICK,
-  TARGETS, PLUNGER, BALL_SPAWN, DRAIN, MATERIALS,
+  TARGETS, PLUNGER, BALL_SPAWN, DRAIN, MATERIALS, RAMP, HELMET, SAUCER, ROLLOVERS, LANE_POSTS,
+  FLASHERS, GOALPOSTS,
 } from './layout.js';
 
 export const STEP = 1 / 240; // small fixed step so a fast, small ball can't tunnel
@@ -131,6 +132,8 @@ export class Physics {
       this.addStatic(R.ColliderDesc.cuboid(t.t / 2, t.h / 2, t.w / 2).setTranslation(t.x, t.h / 2, t.z), 'metal', { type: 'target', index: i });
     });
 
+    this.buildToys();
+
     // Drain sensor
     const d = DRAIN;
     const drain = R.ColliderDesc.cuboid((d.x1 - d.x0) / 2, 0.04, (d.z1 - d.z0) / 2)
@@ -139,6 +142,46 @@ export class Physics {
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
     const dc = this.world.createCollider(drain, this.table);
     this.handlers.set(dc.handle, { type: 'drain' });
+  }
+
+  buildToys() {
+    const R = this.R;
+    // Stadium ramp: a smooth triangle-mesh surface (accurate normals, no sliver edges) plus a rail on each side
+    const { x0, x1, profile, rail, railH } = RAMP;
+    const verts = [], idx = [];
+    profile.forEach(([z, y], i) => { verts.push(x0, y, z, x1, y, z); if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
+    this.addStatic(R.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(idx)), 'ramp');
+    // close the back of the ramp (the top lip is a drop) so the ball can't roll underneath it
+    this.addStatic(R.ColliderDesc.cuboid((x1 - x0) / 2 + rail, RAMP.h / 2, 0.004).setTranslation((x0 + x1) / 2, RAMP.h / 2 - 0.0005, RAMP.zEnd - 0.004), 'metal');
+    for (let i = 0; i < profile.length - 1; i++) {
+      const [za, ya] = profile[i], [zb, yb] = profile[i + 1];
+      const seg = (xa, xb, top) => new Float32Array([
+        xa, 0, za, xb, 0, za, xa, ya + top, za, xb, ya + top, za,
+        xa, 0, zb, xb, 0, zb, xa, yb + top, zb, xb, yb + top, zb,
+      ]);
+      // the collider is thicker than the visible rail so a fast ball can't get into it
+      this.addStatic(R.ColliderDesc.convexHull(seg(x0 - 0.012, x0, railH)), 'metal');
+      this.addStatic(R.ColliderDesc.convexHull(seg(x1, x1 + 0.012, railH)), 'metal');
+    }
+
+    // Helmet: a rubber dome
+    const dome = [];
+    for (const [y, k] of [[0, 1], [0.014, 0.93], [HELMET.h, 0.62]]) {
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        dome.push(HELMET.x + Math.cos(a) * HELMET.rx * k, y, HELMET.z + Math.sin(a) * HELMET.rz * k);
+      }
+    }
+    this.addStatic(R.ColliderDesc.convexHull(new Float32Array(dome)), 'rubber', { type: 'helmet', index: 0 });
+
+    for (const p of LANE_POSTS) this.addStatic(R.ColliderDesc.cylinder(0.02, p.r).setTranslation(p.x, 0.02, p.z), 'rubber');
+    FLASHERS.forEach((f, i) => this.addStatic(R.ColliderDesc.cylinder(0.02, f.r).setTranslation(f.x, 0.02, f.z), 'rubber', { type: 'flasher', index: i }));
+    const g = GOALPOSTS.right;
+    for (const z of [g.z0, g.z1]) this.addStatic(R.ColliderDesc.cylinder(g.h / 2, g.r).setTranslation(g.x, g.h / 2, z), 'metal');
+
+    this.rolloverInside = ROLLOVERS.map(() => false);
+    this.saucer = { held: false, t: 0, cooldown: 0 };
+    this.rampCooldown = 0;
   }
 
   buildFlippers() {
@@ -198,6 +241,7 @@ export class Physics {
   }
 
   resetBall() {
+    if (this.saucer?.held) { this.saucer.held = false; this.ball.setBodyType(this.R.RigidBodyType.Dynamic, true); }
     const p = this.toWorld(BALL_SPAWN.x, TABLE.BALL_R + 0.0005, BALL_SPAWN.z);
     this.ball.setTranslation(p, true);
     this.ball.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -248,9 +292,51 @@ export class Physics {
       if (hd) this.handleHit(hd);
     });
 
+    this.checkZones(dt);
+
     // Safety net: if the ball ever leaves the cabinet, count it as drained
     const p = this.ball.translation();
     if (!this.drained && (p.y < -1 || Math.abs(p.x) > 1 || Math.abs(p.z) > 1.5)) this.handleHit({ type: 'drain' });
+  }
+
+  // Things the ball triggers without a collision: rollovers, the ramp top and the saucer
+  checkZones(dt) {
+    const sc = this.saucer;
+    if (sc.held) {
+      sc.t -= dt;
+      if (sc.t <= 0) {
+        sc.held = false; sc.cooldown = 1.2;
+        this.ball.setBodyType(this.R.RigidBodyType.Dynamic, true);
+        const ang = (Math.random() - 0.5) * 0.9; // mostly up the field
+        const v = new THREE.Vector3(Math.sin(ang), 0, -Math.cos(ang)).multiplyScalar(SAUCER.ejectSpeed);
+        this.ball.setLinvel(v.applyQuaternion(this.tableRot), true);
+        this.onHit({ type: 'saucerEject', index: 0 });
+      }
+      return;
+    }
+    if (sc.cooldown > 0) sc.cooldown -= dt;
+    if (this.rampCooldown > 0) this.rampCooldown -= dt;
+
+    const p = this.ballTable();
+    ROLLOVERS.forEach((r, i) => {
+      const inside = Math.hypot(p.x - r.x, p.z - r.z) < r.r && p.y < 0.03;
+      if (inside && !this.rolloverInside[i]) this.onHit({ type: 'rollover', index: i });
+      this.rolloverInside[i] = inside;
+    });
+
+    if (this.rampCooldown <= 0 && p.y > 0.033 && p.x > RAMP.x0 - 0.004 && p.x < RAMP.x1 + 0.004 && p.z < RAMP.zEnd + 0.04 && p.z > RAMP.zEnd - 0.06) {
+      this.rampCooldown = 1.5;
+      this.onHit({ type: 'ramp', index: 0 });
+    }
+
+    if (sc.cooldown <= 0 && p.y < 0.03 && Math.hypot(p.x - SAUCER.x, p.z - SAUCER.z) < SAUCER.r && this.ballSpeed() < SAUCER.captureSpeed) {
+      sc.held = true; sc.t = SAUCER.holdTime;
+      this.ball.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.ball.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.ball.setBodyType(this.R.RigidBodyType.Fixed, true);
+      this.ball.setTranslation(this.toWorld(SAUCER.x, TABLE.BALL_R - 0.004, SAUCER.z), true);
+      this.onHit({ type: 'saucer', index: 0 });
+    }
   }
 
   handleHit(hd) {
@@ -280,6 +366,8 @@ export class Physics {
       if (t < 0.15 || t > 0.85 || vin < 0.25) return;
       this.cooldown.set(key, this.time);
       this.kick(n[0], n[1], SLING_KICK);
+    } else if (hd.type === 'helmet' || hd.type === 'flasher') {
+      this.cooldown.set(key, this.time);
     } else {
       this.cooldown.set(key, this.time);
     }

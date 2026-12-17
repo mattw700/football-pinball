@@ -75,9 +75,42 @@ for (const hold of [0.15, 0.25, 0.45]) {
     ph.input.left = (t % 90) < 20; ph.input.right = ((t + 45) % 90) < 20;
     ph.fixedStep();
     const b = ph.ballTable();
-    if (b.y > 0.08 || b.y < 0 || Math.abs(b.x) > 0.26 || Math.abs(b.z) > 0.54) { escapes++; ph.resetBall(); }
+    if (b.y > 0.12 || b.y < 0 || Math.abs(b.x) > 0.26 || Math.abs(b.z) > 0.54) { escapes++; ph.resetBall(); }
   }
   check('ball stays inside the cabinet over 60 s', escapes === 0, `drains=${drains} escapes=${escapes}`);
+}
+
+// 7a. Stadium ramp: a firm shot up the left side goes over the top, a soft one rolls back
+for (const [speed, expectRamp] of [[2.2, true], [0.5, false]]) {
+  const ph = new Physics(RAPIER);
+  let ramp = false; ph.onHit = (h) => { if (h.type === 'ramp') ramp = true; };
+  const sinT = Math.sin(6.5 * Math.PI / 180);
+  ph.ball.setTranslation(ph.toWorld(-0.174, 0.0145, 0.2), true);
+  ph.ball.setLinvel(ph.toWorld(0, 0, -speed), true);
+  run(ph, 2);
+  check(`ramp shot at ${speed} m/s ${expectRamp ? 'makes it' : 'rolls back'}`, ramp === expectRamp, `ramp=${ramp} final ${fmt(ph.ballTable())}`);
+}
+
+// 7b. Saucer holds the ball, then ejects it up the field
+{
+  const ph = new Physics(RAPIER);
+  const ev = []; ph.onHit = (h) => ev.push(h.type);
+  ph.ball.setTranslation(ph.toWorld(0.085, 0.0145, -0.04), true);
+  ph.ball.setLinvel(ph.toWorld(0, 0, -0.6), true);
+  run(ph, 0.6); const heldAt = ph.ballTable();
+  const wasHeld = ph.saucer.held;
+  run(ph, 2.5);
+  check('saucer captures then ejects', wasHeld && ev.includes('saucer') && ev.includes('saucerEject') && !ph.saucer.held, `events=${ev.join(',')} heldAt ${fmt(heldAt)}`);
+}
+
+// 7c. Rollover lanes register
+{
+  const ph = new Physics(RAPIER);
+  const hits = []; ph.onHit = (h) => { if (h.type === 'rollover') hits.push(h.index); };
+  ph.ball.setTranslation(ph.toWorld(0.035, 0.0145, -0.42), true);
+  ph.ball.setLinvel(ph.toWorld(0, 0, -1.2), true);
+  run(ph, 0.8);
+  check('rollover lane registers', hits.includes(2), `hits=${hits}`);
 }
 
 // 7. No endless sling/bumper ping-pong and no spots where the ball gets wedged
