@@ -1,0 +1,22 @@
+{
+  "name": "football-pinball",
+  "version": "1.0.0",
+  "description": "Browser 3D pinball game with an original football theme",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  },
+  "type": "module",
+  "private": true
+}
