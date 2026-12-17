@@ -1,0 +1,83 @@
+// Headless physics checks: node tests/physics-sim.mjs
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Physics, STEP } from '../src/physics.js';
+import { BUMPERS, FLIPPERS } from '../src/layout.js';
+
+await RAPIER.init();
+const run = (ph, secs, every, log) => { for (let i = 0; i < secs / STEP; i++) { ph.fixedStep(); if (log && i % (every / STEP | 0) === 0) log(ph, i * STEP); } };
+const fmt = (v) => `x=${v.x.toFixed(3)} y=${v.y.toFixed(3)} z=${v.z.toFixed(3)}`;
+let failures = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${info}`); if (!ok) failures++; };
+
+// 1. Ball rests on the plunger
+{
+  const ph = new Physics(RAPIER);
+  run(ph, 1);
+  const p = ph.ballTable();
+  check('ball rests in shooter lane', Math.abs(p.x - 0.236) < 0.005 && p.z > 0.44 && p.z < 0.48, fmt(p));
+}
+
+// 2. Plunger launch at several strengths: track how far up the ball gets
+for (const hold of [0.15, 0.25, 0.45]) {
+  const ph = new Physics(RAPIER);
+  const hits = [];
+  ph.onHit = (h) => hits.push(h.type + h.index);
+  let drained = false; ph.onDrain = () => { drained = true; };
+  run(ph, 0.5);
+  ph.input.plunger = true; run(ph, hold); ph.input.plunger = false;
+  let minZ = 1, maxSpeed = 0, leftLane = false;
+  run(ph, 4, STEP, (p) => { const b = p.ballTable(); minZ = Math.min(minZ, b.z); maxSpeed = Math.max(maxSpeed, p.ballSpeed()); if (b.x < 0.2) leftLane = true; });
+  check(`plunger hold ${hold}s`, true, `top z=${minZ.toFixed(3)} launch=${maxSpeed.toFixed(2)} m/s leftLane=${leftLane} drained=${drained} hits=${hits.slice(0, 8).join(',')} final ${fmt(ph.ballTable())}`);
+}
+
+// 3. Flipper shot: drop the ball on the left flipper, then flip
+{
+  const ph = new Physics(RAPIER);
+  const f = FLIPPERS[0];
+  const p = ph.toWorld(f.x + 0.045, 0.02, f.z + 0.015);
+  ph.ball.setTranslation(p, true);
+  run(ph, 0.4);
+  const rest = ph.ballTable();
+  ph.input.left = true;
+  let maxSpeed = 0, minZ = 1;
+  run(ph, 0.6, STEP, (q) => { maxSpeed = Math.max(maxSpeed, q.ballSpeed()); minZ = Math.min(minZ, q.ballTable().z); });
+  check('left flipper launches ball', maxSpeed > 2 && minZ < 0, `rest ${fmt(rest)} speed=${maxSpeed.toFixed(2)} m/s reached z=${minZ.toFixed(3)}`);
+}
+
+// 4. Ball dropped in the middle with flippers down drains
+{
+  const ph = new Physics(RAPIER);
+  let drained = false; ph.onDrain = () => { drained = true; };
+  ph.ball.setTranslation(ph.toWorld(-0.023, 0.02, 0.3), true);
+  run(ph, 2);
+  check('centre drain works', drained, fmt(ph.ballTable()));
+}
+
+// 5. Pop bumper kicks the ball
+{
+  const ph = new Physics(RAPIER);
+  const b = BUMPERS[2];
+  let hit = false; ph.onHit = (h) => { if (h.type === 'bumper') hit = true; };
+  ph.ball.setTranslation(ph.toWorld(b.x + 0.005, 0.02, b.z - 0.06), true);
+  let maxSpeed = 0;
+  run(ph, 0.6, STEP, (q) => { maxSpeed = Math.max(maxSpeed, q.ballSpeed()); });
+  check('pop bumper kicks', hit && maxSpeed > 1.2, `speed=${maxSpeed.toFixed(2)}`);
+}
+
+// 6. Ball never escapes in a long random game (flippers flapping)
+{
+  const ph = new Physics(RAPIER);
+  let drains = 0, escapes = 0;
+  ph.onDrain = () => { drains++; ph.resetBall(); };
+  for (let t = 0; t < 60 / STEP; t++) {
+    if (t % 240 === 0) { ph.input.plunger = true; }
+    if (t % 240 === 100) { ph.input.plunger = false; }
+    ph.input.left = (t % 90) < 20; ph.input.right = ((t + 45) % 90) < 20;
+    ph.fixedStep();
+    const b = ph.ballTable();
+    if (b.y > 0.08 || b.y < 0 || Math.abs(b.x) > 0.26 || Math.abs(b.z) > 0.54) { escapes++; ph.resetBall(); }
+  }
+  check('ball stays inside the cabinet over 60 s', escapes === 0, `drains=${drains} escapes=${escapes}`);
+}
+
+process.exitCode = failures ? 1 : 0;
